@@ -22,21 +22,62 @@ async function deliver(event: string, xml?: string, extra = {}) {
 }
 function dirty() { return !!document.querySelector('.dirty'); }
 
+async function mountEditor() {
+  document.body.innerHTML = '<div id="test-app"></div>';
+  app = createApp(App);
+  app.mount('#test-app');
+  await deliver('init');
+  await deliver('load', original);
+}
+
 beforeEach(async () => {
   vi.clearAllMocks();
   bridge.readStorage.mockResolvedValue([]);
   bridge.writeStorage.mockResolvedValue(undefined);
   bridge.onBeforeTabClose.mockResolvedValue(() => {});
   bridge.saveFile.mockResolvedValue({ path: 'diagram.drawio' });
-  document.body.innerHTML = '<div id="test-app"></div>';
-  app = createApp(App);
-  app.mount('#test-app');
-  await deliver('init');
-  await deliver('load', original);
 });
-afterEach(() => app.unmount());
+afterEach(() => {
+  app.unmount();
+  vi.unstubAllGlobals();
+});
+
+describe('document IDs', () => {
+  it('keeps distinct UUIDs for initial, new and imported diagrams on HTTP without randomUUID', async () => {
+    let seed = 255;
+    vi.stubGlobal('crypto', { getRandomValues: (bytes: Uint8Array) => bytes.fill(seed++) });
+    await mountEditor();
+    await deliver('save', original);
+    await vi.waitFor(() => expect(bridge.writeStorage).toHaveBeenCalledTimes(1));
+
+    document.querySelector<HTMLButtonElement>('.mini-bar button')!.click();
+    await nextTick();
+    await deliver('save', changed);
+    await vi.waitFor(() => expect(bridge.writeStorage).toHaveBeenCalledTimes(2));
+
+    const input = document.querySelector<HTMLInputElement>('input[type=file]')!;
+    Object.defineProperty(input, 'files', { value: [{ name: 'diagram.drawio', text: async () => original }] });
+    input.dispatchEvent(new Event('change'));
+    await vi.waitFor(() => expect(bridge.writeStorage).toHaveBeenCalledTimes(3));
+    const records = bridge.writeStorage.mock.calls.at(-1)![1];
+    expect(records.map(({ id }: { id: string }) => id)).toEqual([
+      '01010101-0101-4101-8101-010101010101',
+      '00000000-0000-4000-8000-000000000000',
+      'ffffffff-ffff-4fff-bfff-ffffffffffff',
+    ]);
+  });
+  it('uses the native randomUUID when available', async () => {
+    const id = '12563589-d9b9-4db3-90df-e844fbbd2954';
+    vi.stubGlobal('crypto', { randomUUID: () => id });
+    await mountEditor();
+    await deliver('save', original);
+    await vi.waitFor(() => expect(bridge.writeStorage).toHaveBeenCalled());
+    expect(bridge.writeStorage.mock.calls[0][1][0].id).toBe(id);
+  });
+});
 
 describe('document save state', () => {
+  beforeEach(mountEditor);
   it('asks before a host tab close and leaves the tab open on cancel', async () => {
     await vi.waitFor(() => expect(bridge.onBeforeTabClose).toHaveBeenCalled());
     await deliver('autosave', changed);

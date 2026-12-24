@@ -28,8 +28,19 @@ declare global {
 const fileInput = ref<HTMLInputElement | null>(null);
 const embed = shallowRef<DrawioEmbed | null>(null);
 
+function createDocumentId(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+
+  // HTTP origins outside localhost can still use getRandomValues for UUID v4.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 const fileName = ref("diagram.drawio");
-let documentId: string = crypto.randomUUID();
+let documentId = createDocumentId();
 const recentFiles = ref<RecentFile[]>([]);
 const recentOpen = ref(false);
 const recentPersistent = ref(true);
@@ -216,7 +227,7 @@ function answerDiscard(discard: boolean): void {
 
 async function newDiagram(): Promise<void> {
   if (!await allowDiscard()) return;
-  documentId = crypto.randomUUID();
+  documentId = createDocumentId();
   currentXml.value = emptyDiagramXml();
   savedXml.value = currentXml.value;
   fileName.value = "diagram.drawio";
@@ -231,7 +242,7 @@ async function readDroppedOrPickedFile(file: File): Promise<void> {
       throw new Error("Not a drawio XML document");
     }
     if (!await allowDiscard()) return;
-    documentId = crypto.randomUUID();
+    documentId = createDocumentId();
     currentXml.value = text;
     savedXml.value = text;
     fileName.value = file.name.endsWith(".drawio") ? file.name : `${file.name}.drawio`;
