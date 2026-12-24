@@ -6,16 +6,21 @@ import { dataUrlToBytes, DrawioEmbed, emptyDiagramXml, type DrawioMessage } from
 import { host } from "./host";
 import { externalLink, SHORTCUTS_URL } from "./links";
 import { RECENT_KEY, parseRecentFiles, rememberFile, type RecentFile } from "./recent";
-import { useI18n } from "./i18n";
+import { LANGUAGE_KEY, parseLanguage, resolveLocale, useI18n, type Language } from "./i18n";
 import { createAssetReader, installVfsShim, mountDrawio, readCoreAssets, type VfsAsset, type VfsHandle } from "./vfs";
 
 const { t, locale } = useI18n();
 
 declare global {
   interface Window {
+    mxClient: { language: string };
+    mxLanguage: string;
+    mxResources: { parse(bundle: string): void };
+    mxEventObject: new (name: string) => object;
     // Stashed by the vfs transform when the drawio App instance is created;
     // drives runtime theme (setDarkMode) and toolbar (setCompactMode).
     __dbxUi?: {
+      fireEvent(event: object): void;
       setDarkMode(dark: boolean): void;
       setCompactMode(compact: boolean): void;
       getFileData?(allPages: boolean): string;
@@ -25,6 +30,8 @@ declare global {
   }
 }
 
+const language = ref<Language>("auto");
+const switching = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
 const embed = shallowRef<DrawioEmbed | null>(null);
 
@@ -71,6 +78,49 @@ function showNotice(message: string): void {
   notice.value = message;
   if (noticeTimer) clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => (notice.value = ""), 4000);
+}
+
+// draw.io 31.4.6 uses mxResources and languageChanged for live updates.
+// Its settings path assumes browser storage and dismisses open dialogs.
+// Read only bundled resources through the installed VFS and keep this App,
+// its graph, pages and undo manager intact.
+async function changeLanguage(next: Language, persist = true): Promise<void> {
+  if (switching.value) return;
+  switching.value = true;
+  try {
+    const target = resolveLocale(next);
+    if (target !== locale.value) {
+      const zh = target === "zh-CN";
+      const response = await fetch(zh ? "resources/dia_zh.txt" : "resources/dia.txt");
+      const bundle = await response.text();
+      if (disposed) return;
+      const ui = window.__dbxUi;
+      if (!response.ok || !ui || !/^file=.+/m.test(bundle)) throw new Error("Invalid language bundle");
+      ui.editor?.graph.stopEditing(false);
+      window.mxResources.parse(bundle);
+      window.mxClient.language = zh ? "zh" : "en";
+      window.mxLanguage = window.mxClient.language;
+      ui.fireEvent(new window.mxEventObject("languageChanged"));
+      locale.value = target;
+      document.documentElement.lang = target;
+      notice.value = "";
+    }
+    language.value = next;
+    if (persist) {
+      try { await host.writeStorage(LANGUAGE_KEY, next); }
+      catch { if (!disposed) showNotice(t.value.languageSession); }
+    }
+  } catch {
+    if (!disposed) showNotice(t.value.languageFailed);
+  } finally {
+    switching.value = false;
+  }
+}
+
+function selectLanguage(select: HTMLSelectElement): void {
+  const next = parseLanguage(select.value);
+  select.value = language.value;
+  void changeLanguage(next);
 }
 
 function diag(stage: string, detail?: string): void {
@@ -239,7 +289,7 @@ async function readDroppedOrPickedFile(file: File): Promise<void> {
     const text = await file.text();
     const doc = new DOMParser().parseFromString(text, "application/xml");
     if (doc.querySelector("parsererror") || !["mxfile", "mxGraphModel"].includes(doc.documentElement.nodeName)) {
-      throw new Error("Not a drawio XML document");
+      throw new Error(t.value.invalidXml);
     }
     if (!await allowDiscard()) return;
     documentId = createDocumentId();
@@ -366,10 +416,15 @@ onMounted(async () => {
         if (disposed) stop();
         else { stopCloseListener = stop; closeGuardAvailable.value = true; }
       }).catch(() => { closeGuardAvailable.value = false; }),
+      host.readStorage(LANGUAGE_KEY).then(value => { language.value = parseLanguage(value); })
+        .catch(() => { language.value = "auto"; }),
       host.readStorage(RECENT_KEY).then(value => { recentFiles.value = parseRecentFiles(value); })
         .catch(() => { recentPersistent.value = false; }),
     ]);
     if (disposed) return;
+    // DBX supplies the actual locale during the bridge handshake.
+    locale.value = resolveLocale(language.value);
+    document.documentElement.lang = locale.value;
     const reader = createAssetReader();
     diag("core-start");
     coreAssets = await readCoreAssets(reader);
@@ -390,11 +445,15 @@ onMounted(async () => {
     diag("boot-error", bootError.value);
   }
 
+  if (disposed) return;
   stopThemeListener = host.onThemeChange(() => {
     // Follow the DBX light/dark scheme live: drawio switches via its runtime
     // dark-mode API (the URL parameter only applies at boot).
     appearance.value = host.appearance;
     syncEditorAppearance();
+    if (!booting.value && language.value === "auto" && resolveLocale("auto") !== locale.value) {
+      void changeLanguage("auto", false);
+    }
   });
 });
 
@@ -424,7 +483,15 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-if="!booting" class="mini-bar">
-      <span class="brand-dot" aria-hidden="true"></span>
+      <label class="language">
+        语言 / Language
+        <select class="chip" :value="language" :disabled="switching" title="语言 / Language"
+          @change="selectLanguage($event.target as HTMLSelectElement)">
+          <option value="auto">{{ t.followHost }}</option>
+          <option value="zh-CN" lang="zh-CN">简体中文</option>
+          <option value="en" lang="en">English</option>
+        </select>
+      </label>
       <button class="chip" type="button" :title="t.newDiagram" @click="newDiagram">{{ t.newDiagram }}</button>
       <button class="chip" type="button" :title="t.importFile" @click="fileInput?.click()">{{ t.importFile }}</button>
       <button class="chip" type="button" @click="recentOpen = true">{{ t.recentFiles }}</button>
@@ -433,8 +500,8 @@ onBeforeUnmount(() => {
       <button class="chip" type="button" :title="t.exportSvg" @click="exportSvg">SVG</button>
       <button class="chip" type="button" :title="t.copyXml" @click="copyXml">{{ t.copyXml }}</button>
       <span v-if="isDirty" class="dirty">●</span>
-      <span v-if="notice" class="notice">{{ notice }}</span>
     </div>
+    <span v-if="notice" class="notice" role="status">{{ notice }}</span>
 
     <input
       ref="fileInput"
@@ -548,11 +615,14 @@ onBeforeUnmount(() => {
 .mini-bar {
   position: absolute;
   left: 50%;
-  bottom: 10px;
+  bottom: 40px;
   transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 6px;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  overflow-x: auto;
   padding: 6px 10px;
   border-radius: 999px;
   border: 1px solid var(--color-border, #d4d4d8);
@@ -561,11 +631,12 @@ onBeforeUnmount(() => {
   pointer-events: all;
 }
 
-.brand-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
-  background: var(--color-primary, #2563eb);
+.language {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 12px;
 }
 
 .chip {
@@ -595,9 +666,17 @@ onBeforeUnmount(() => {
 }
 
 .notice {
+  position: absolute;
+  bottom: 90px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--color-card, #fff);
+  box-shadow: 0 2px 8px #0002;
   color: var(--color-primary, #2563eb);
   font-size: 12px;
-  max-width: 260px;
+  max-width: 90%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -3,7 +3,7 @@
   "manifest_version": 1,
   "id": "ccllzz111.dbx-draw",
   "name": "DBX Draw",
-  "version": "0.3.23",
+  "version": "0.3.24",
   "publisher": "ccllzz111",
   "description": "The draw.io diagram editor bundled inside the DBX sandbox, with offline editing and mathematical typesetting.",
   "icon": "assets/plugin.svg",

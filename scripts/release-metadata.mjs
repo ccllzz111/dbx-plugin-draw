@@ -40,7 +40,7 @@ mkdirSync(join(submission, 'publishers'), { recursive: true });
 json(join(submission, 'candidates', `${manifest.id}.json`), {
   schemaVersion: 1, ...identity, source: `${homepage}/tree/${tag}`, homepage,
   license: 'Apache-2.0', icon: `https://raw.githubusercontent.com/${repository}/${tag}/assets/plugin.svg`,
-  tags: ['diagrams', 'drawio'], releaseNotes: 'Offline diagrams, mathematical typesetting, PNG/SVG exports and session recent files. See README for sandbox limitations.',
+  tags: ['diagrams', 'drawio'], releaseNotes: 'Switch between Simplified Chinese and English offline from the bottom toolbar. Follow DBX is the default. In DBX Web 0.6.66 the choice lasts for the open tab.',
   targets: [target],
 });
 json(join(submission, 'publishers', `${manifest.publisher}.json`), { id: manifest.publisher, name: 'ccllzz111', status: 'unverified' });

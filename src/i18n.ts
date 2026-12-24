@@ -3,6 +3,10 @@ import { host } from "./host";
 
 const dict = {
   en: {
+    followHost: "Follow DBX",
+    languageSession: "Language applies to this tab only.",
+    languageFailed: "Could not load the editor language.",
+    invalidXml: "Not a draw.io XML document",
     recentFiles: "Recent files",
     recentHint: "Up to 10 recently imported or saved copies. Reopening loads the recorded copy, not later changes to the original disk file.",
     recentSessionOnly: "History is available in this session only.",
@@ -44,6 +48,10 @@ const dict = {
     appearanceDark: "dark",
   },
   "zh-CN": {
+    followHost: "跟随 DBX",
+    languageSession: "语言设置仅在当前标签页有效。",
+    languageFailed: "无法加载编辑器语言。",
+    invalidXml: "不是有效的 draw.io XML 文件",
     recentFiles: "最近文件",
     recentHint: "保留最近导入或保存的 10 份副本。重新打开的是记录时的内容，不会读取原文件在磁盘上的后续修改。",
     recentSessionOnly: "最近文件仅保留在本次会话中。",
@@ -88,15 +96,19 @@ const dict = {
 
 export type LocaleKey = keyof typeof dict;
 
-const localeRef = ref<LocaleKey>(host.locale.toLowerCase().startsWith("zh") ? "zh-CN" : "en");
+export const LANGUAGE_KEY = "ui-language-v1";
+export type Language = LocaleKey | "auto";
 
-export function setLocale(value: string): void {
-  localeRef.value = value.toLowerCase().startsWith("zh") ? "zh-CN" : "en";
+export function parseLanguage(value: unknown): Language {
+  return value === "en" || value === "zh-CN" ? value : "auto";
+}
+
+export function resolveLocale(language: Language): LocaleKey {
+  if (language !== "auto") return language;
+  return host.locale.toLowerCase().startsWith("zh") ? "zh-CN" : "en";
 }
 
 export function useI18n() {
-  return {
-    locale: localeRef,
-    t: computed(() => dict[localeRef.value]),
-  };
+  const locale = ref(resolveLocale("auto"));
+  return { locale, t: computed(() => dict[locale.value]) };
 }

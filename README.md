@@ -44,6 +44,21 @@ CI checks and builds on all three operating systems. Development and browser
 sandbox testing have been performed on macOS; native DBX UI testing on Windows
 and Linux is still pending.
 
+## Interface language
+
+Open **语言 / Language** on the bottom toolbar and choose **简体中文** or
+**English**. **Follow DBX** is the default. It uses Simplified Chinese for a
+Chinese DBX locale and English otherwise. You can always return to this option.
+
+Menus, tooltips, new dialogs and the plugin toolbar use the bundled language
+files offline. Switching commits the current text edit in place and keeps the
+pages, labels, undo/redo history and unsaved changes. It does not save the file.
+Some shape examples and the static shortcut chart retain their original text.
+
+DBX Web 0.6.66 keeps the choice for the open tab. Reopening follows DBX again.
+The standalone preview and hosts supporting the plugin's storage calls remember
+the preference separately from recent files. A notice appears if it is temporary.
+
 ## Saving & recent files
 
 Editing updates the diagram held in memory. **Save `.drawio`** opens the host's
